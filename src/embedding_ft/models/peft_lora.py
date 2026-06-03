@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from peft import LoraConfig, PeftModel, get_peft_model
+
 
 def apply_lora(model: Any, lora_config: dict[str, Any]) -> Any:
-    from peft import LoraConfig, get_peft_model
-
     transformer = _first_transformer_module(model)
     peft_config = LoraConfig(
         r=int(lora_config.get("r", 16)),
@@ -20,8 +20,6 @@ def apply_lora(model: Any, lora_config: dict[str, Any]) -> Any:
 
 
 def load_lora_adapter(model: Any, adapter_path: str) -> Any:
-    from peft import PeftModel
-
     transformer = _first_transformer_module(model)
     transformer.auto_model = PeftModel.from_pretrained(transformer.auto_model, adapter_path)
     return model

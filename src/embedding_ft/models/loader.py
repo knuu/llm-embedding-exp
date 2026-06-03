@@ -3,6 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import torch
+from sentence_transformers import SentenceTransformer
+
+from embedding_ft.config import latest_run_path, load_json
 from embedding_ft.env.probe import probe_runtime
 from embedding_ft.models.peft_lora import apply_lora, load_lora_adapter
 
@@ -14,9 +18,6 @@ def load_sentence_transformer(
     adapter_path: str | None = None,
     full_model_path: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
-    import torch
-    from sentence_transformers import SentenceTransformer
-
     model_config = config["model"]
     runtime_info = probe_runtime(config.get("runtime", {}))
     model_path = full_model_path or model_config["name_or_path"]
@@ -85,8 +86,6 @@ def _torch_dtype(precision: str, torch: Any) -> Any | None:
 
 
 def latest_finetuned_artifact(config: dict[str, Any]) -> tuple[str, str]:
-    from embedding_ft.config import latest_run_path, load_json
-
     latest = load_json(latest_run_path(config))
     method = config["model"]["finetune_method"]
     key = "adapter_path" if method == "lora" else "model_path"

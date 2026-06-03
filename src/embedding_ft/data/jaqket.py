@@ -5,12 +5,12 @@ import random
 from pathlib import Path
 from typing import Any, Iterable
 
+from datasets import load_dataset
+
 from embedding_ft.config import repo_path, save_json
 
 
 def prepare_jaqket(data_config: dict[str, Any]) -> dict[str, Any]:
-    from datasets import load_dataset
-
     output_dir = repo_path(data_config["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
 

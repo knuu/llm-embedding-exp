@@ -4,13 +4,13 @@ import importlib.util
 import platform
 from typing import Any
 
+import torch
+
 
 def probe_runtime(runtime_config: dict[str, Any]) -> dict[str, Any]:
-    import torch
-
     requested_device = runtime_config.get("device", "auto")
-    device = _resolve_device(requested_device, torch)
-    bf16_supported = _bf16_supported(device, torch)
+    device = _resolve_device(requested_device)
+    bf16_supported = _bf16_supported(device)
     fp16_supported = device in {"cuda", "mps"}
     flash_available = _flash_attention_available(device)
 
@@ -44,12 +44,12 @@ def probe_runtime(runtime_config: dict[str, Any]) -> dict[str, Any]:
         "torch_version": torch.__version__,
         "python_version": platform.python_version(),
         "platform": platform.platform(),
-        "cuda": _cuda_info(torch),
-        "mps": _mps_info(torch),
+        "cuda": _cuda_info(),
+        "mps": _mps_info(),
     }
 
 
-def _resolve_device(requested_device: str, torch: Any) -> str:
+def _resolve_device(requested_device: str) -> str:
     if requested_device != "auto":
         return requested_device
     if torch.cuda.is_available():
@@ -59,7 +59,7 @@ def _resolve_device(requested_device: str, torch: Any) -> str:
     return "cpu"
 
 
-def _bf16_supported(device: str, torch: Any) -> bool:
+def _bf16_supported(device: str) -> bool:
     if device == "cuda":
         try:
             return bool(torch.cuda.is_bf16_supported())
@@ -80,7 +80,7 @@ def _flash_attention_available(device: str) -> bool:
     return importlib.util.find_spec("flash_attn") is not None
 
 
-def _cuda_info(torch: Any) -> dict[str, Any]:
+def _cuda_info() -> dict[str, Any]:
     if not torch.cuda.is_available():
         return {"available": False}
     index = torch.cuda.current_device()
@@ -95,7 +95,7 @@ def _cuda_info(torch: Any) -> dict[str, Any]:
     }
 
 
-def _mps_info(torch: Any) -> dict[str, Any]:
+def _mps_info() -> dict[str, Any]:
     if not hasattr(torch.backends, "mps"):
         return {"built": False, "available": False}
     info = {

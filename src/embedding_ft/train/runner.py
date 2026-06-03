@@ -3,21 +3,26 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from datasets import Dataset
+from sentence_transformers import (
+    SentenceTransformerTrainer,
+    SentenceTransformerTrainingArguments,
+)
+from sentence_transformers.losses import MultipleNegativesRankingLoss
+
 from embedding_ft.config import latest_run_path, repo_path, save_json
 from embedding_ft.data.jaqket import read_jsonl
 from embedding_ft.models.loader import count_parameters, load_sentence_transformer
 from embedding_ft.models.peft_lora import save_lora_adapter
 from embedding_ft.models.prompts import apply_document_prefix, apply_query_prefix
 
+try:
+    from sentence_transformers.training_args import BatchSamplers
+except ImportError:  # pragma: no cover - depends on sentence-transformers version
+    BatchSamplers = None
+
 
 def train_experiment(config: dict[str, Any]) -> dict[str, Any]:
-    from datasets import Dataset
-    from sentence_transformers import (
-        SentenceTransformerTrainer,
-        SentenceTransformerTrainingArguments,
-    )
-    from sentence_transformers.losses import MultipleNegativesRankingLoss
-
     model, runtime_info = load_sentence_transformer(config, for_training=True)
     params_before = count_parameters(model)
     data_dir = repo_path(config["data"]["output_dir"])
@@ -98,9 +103,5 @@ def _training_rows(
 
 
 def _maybe_add_no_duplicates_sampler(args_kwargs: dict[str, Any]) -> None:
-    try:
-        from sentence_transformers.training_args import BatchSamplers
-
+    if BatchSamplers is not None:
         args_kwargs["batch_sampler"] = BatchSamplers.NO_DUPLICATES
-    except Exception:
-        return

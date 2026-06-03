@@ -1,0 +1,9 @@
+runtime:
+  name: local_mps
+  device: auto
+  precision: auto
+  prefer_bf16: true
+  flash_attention_2: auto
+  enable_tf32: false
+  seed: 42
+  env_output: outputs/env/local_mps.json

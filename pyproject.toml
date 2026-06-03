@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "embedding-ft"
+version = "0.1.0"
+description = "Qwen3 LoRA and Ruri full fine-tuning comparison on JMTEB JAQKET."
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+  "accelerate>=0.30.0",
+  "datasets>=2.20.0",
+  "numpy>=1.24.0",
+  "peft>=0.12.0",
+  "PyYAML>=6.0.0",
+  "sentence-transformers>=3.2.0",
+  "torch>=2.3.0",
+  "tqdm>=4.66.0",
+  "transformers>=4.51.0",
+]
+
+[project.optional-dependencies]
+vertex = [
+  "flash-attn>=2.6.0",
+]
+
+[dependency-groups]
+dev = [
+  {include-group = "lint"},
+  {include-group = "test"},
+  {include-group = "type"},
+]
+lint = [
+  "ruff>=0.12.0",
+]
+test = [
+  "pytest>=8.0.0",
+]
+type = [
+  "ty>=0.0.38",
+  "types-PyYAML>=6.0.12",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "scripts", "tests"]
+include = ["pyproject.toml", "src/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
+exclude = [
+  "data",
+  "outputs",
+]
+
+[tool.ruff.lint]
+select = [
+  "E",
+  "F",
+  "I",
+  "UP",
+  "B",
+]
+ignore = [
+  "B008",
+]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.ty.environment]
+root = ["./src", "./scripts", "./tests"]
+python-version = "3.10"
+
+[tool.ty.src]
+include = ["src", "scripts", "tests"]
+exclude = ["data", "outputs"]
+
+[tool.ty.analysis]
+replace-imports-with-any = [
+  "datasets.**",
+  "numpy.**",
+  "peft.**",
+  "sentence_transformers.**",
+  "torch.**",
+  "tqdm.**",
+  "transformers.**",
+  "yaml.**",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

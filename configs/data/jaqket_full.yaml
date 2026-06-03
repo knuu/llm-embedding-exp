@@ -1,0 +1,15 @@
+data:
+  name: jaqket_full
+  dataset_name: sbintuitions/JMTEB
+  query_config: jaqket-query
+  corpus_config: jaqket-corpus
+  train_split: train
+  eval_split: validation
+  corpus_split: corpus
+  output_dir: data/processed/jaqket/full
+  seed: 42
+  max_train_queries: null
+  max_eval_queries: null
+  max_corpus_docs: null
+  include_all_positive_docs: true
+  document_template: "{title}\n{text}"

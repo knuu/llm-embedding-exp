@@ -1,0 +1,8 @@
+experiment:
+  name: ruri_jaqket_smoke
+  comparison: jaqket_smoke
+  output_root: outputs
+
+runtime_config: configs/runtime/local_mps.yaml
+data_config: configs/data/jaqket_smoke.yaml
+model_config: configs/models/ruri_v3_310m_full.yaml

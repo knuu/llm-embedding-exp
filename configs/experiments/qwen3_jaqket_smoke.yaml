@@ -1,0 +1,8 @@
+experiment:
+  name: qwen3_jaqket_smoke
+  comparison: jaqket_smoke
+  output_root: outputs
+
+runtime_config: configs/runtime/local_mps.yaml
+data_config: configs/data/jaqket_smoke.yaml
+model_config: configs/models/qwen3_embedding_0_6b_lora.yaml

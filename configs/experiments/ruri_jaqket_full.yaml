@@ -1,0 +1,15 @@
+experiment:
+  name: ruri_jaqket_full
+  comparison: jaqket_full
+  output_root: outputs
+
+runtime_config: configs/runtime/vertex_a100.yaml
+data_config: configs/data/jaqket_full.yaml
+model_config: configs/models/ruri_v3_310m_full.yaml
+
+model:
+  max_seq_length: 1024
+
+train:
+  batch_size: 8
+  gradient_accumulation_steps: 2

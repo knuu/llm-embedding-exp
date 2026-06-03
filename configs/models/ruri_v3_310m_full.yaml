@@ -1,0 +1,28 @@
+model:
+  slug: ruri_v3_310m
+  name_or_path: cl-nagoya/ruri-v3-310m
+  family: ruri_v3
+  finetune_method: full
+  max_seq_length: 512
+  query_prefix: "検索クエリ: "
+  document_prefix: "検索文書: "
+  similarity: cosine
+  trust_remote_code: false
+
+train:
+  epochs: 1
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-5
+  warmup_ratio: 0.05
+  loss: multiple_negatives_ranking
+  logging_steps: 5
+
+eval:
+  batch_size: 16
+  query_batch_size: 16
+  doc_chunk_size: 4096
+  top_k:
+    - 1
+    - 5
+    - 10

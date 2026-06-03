@@ -1,21 +1,69 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from embedding_ft.config import repo_path, save_json
-from embedding_ft.data.jaqket import read_jsonl
+from embedding_ft.config import ExperimentConfig, repo_path, save_json
+from embedding_ft.data.jaqket import read_corpus, read_eval_queries
+from embedding_ft.env.probe import RuntimeProbeResult
 from embedding_ft.eval.metrics import retrieval_metrics
 from embedding_ft.models.loader import latest_finetuned_artifact, load_sentence_transformer
 from embedding_ft.models.prompts import apply_document_prefix, apply_query_prefix
 
 
-def evaluate_experiment(config: dict[str, Any], *, stage: str) -> dict[str, Any]:
+@dataclass(frozen=True)
+class RetrievalCounts:
+    queries: int
+    corpus_docs: int
+
+
+@dataclass(frozen=True)
+class RetrievalArtifact:
+    adapter_path: str | None
+    model_path: str | None
+
+
+@dataclass(frozen=True)
+class RetrievalEvalResult:
+    experiment: str
+    comparison: str
+    model_slug: str
+    model_name_or_path: str
+    stage: str
+    finetune_method: str
+    metrics: dict[str, float]
+    counts: RetrievalCounts
+    runtime: RuntimeProbeResult
+    artifact: RetrievalArtifact
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "experiment": self.experiment,
+            "comparison": self.comparison,
+            "model_slug": self.model_slug,
+            "model_name_or_path": self.model_name_or_path,
+            "stage": self.stage,
+            "finetune_method": self.finetune_method,
+            "metrics": self.metrics,
+            "counts": {
+                "queries": self.counts.queries,
+                "corpus_docs": self.counts.corpus_docs,
+            },
+            "runtime": self.runtime.to_dict(),
+            "artifact": {
+                "adapter_path": self.artifact.adapter_path,
+                "model_path": self.artifact.model_path,
+            },
+        }
+
+
+def evaluate_experiment(config: ExperimentConfig, *, stage: str) -> RetrievalEvalResult:
     adapter_path = None
     full_model_path = None
-    finetune_method = config["model"]["finetune_method"]
+    finetune_method = config.model.finetune_method
     if stage != "baseline":
         method, artifact = latest_finetuned_artifact(config)
         if method == "lora":
@@ -29,23 +77,23 @@ def evaluate_experiment(config: dict[str, Any], *, stage: str) -> dict[str, Any]
         full_model_path=full_model_path,
     )
 
-    data_dir = repo_path(config["data"]["output_dir"])
-    queries = read_jsonl(data_dir / "eval_queries.jsonl")
-    corpus = read_jsonl(data_dir / "corpus.jsonl")
+    data_dir = repo_path(config.data.output_dir)
+    queries = read_eval_queries(data_dir / "eval_queries.jsonl")
+    corpus = read_corpus(data_dir / "corpus.jsonl")
     if not queries or not corpus:
         raise ValueError("Prepared eval data is missing. Run scripts/01_prepare_data.py first.")
 
-    model_config = config["model"]
-    eval_config = config.get("eval", {})
-    top_k = eval_config.get("top_k", [1, 5, 10])
-    max_k = max(int(k) for k in top_k)
-    batch_size = int(eval_config.get("batch_size", 16))
-    query_batch_size = int(eval_config.get("query_batch_size", 16))
-    doc_chunk_size = int(eval_config.get("doc_chunk_size", 4096))
+    model_config = config.model
+    eval_config = config.eval
+    top_k = eval_config.top_k
+    max_k = max(top_k)
+    batch_size = eval_config.batch_size
+    query_batch_size = eval_config.query_batch_size
+    doc_chunk_size = eval_config.doc_chunk_size
 
-    query_texts = [apply_query_prefix(row["query"], model_config) for row in queries]
-    doc_texts = [apply_document_prefix(row["document"], model_config) for row in corpus]
-    docids = [row["docid"] for row in corpus]
+    query_texts = [apply_query_prefix(row.query, model_config) for row in queries]
+    doc_texts = [apply_document_prefix(row.document, model_config) for row in corpus]
+    docids = [row.docid for row in corpus]
 
     query_embeddings = model.encode(
         query_texts,
@@ -68,29 +116,23 @@ def evaluate_experiment(config: dict[str, Any], *, stage: str) -> dict[str, Any]
         max_k=max_k,
         doc_chunk_size=doc_chunk_size,
     )
-    relevant = [set(row["relevant_docs"]) for row in queries]
+    relevant = [set(row.relevant_docs) for row in queries]
     metrics = retrieval_metrics(rankings, relevant, top_k=top_k)
 
-    result = {
-        "experiment": config["experiment"]["name"],
-        "comparison": config["experiment"]["comparison"],
-        "model_slug": model_config["slug"],
-        "model_name_or_path": model_config["name_or_path"],
-        "stage": stage,
-        "finetune_method": "base" if stage == "baseline" else finetune_method,
-        "metrics": metrics,
-        "counts": {
-            "queries": len(queries),
-            "corpus_docs": len(corpus),
-        },
-        "runtime": runtime_info,
-        "artifact": {
-            "adapter_path": adapter_path,
-            "model_path": full_model_path,
-        },
-    }
+    result = RetrievalEvalResult(
+        experiment=config.experiment.name,
+        comparison=config.experiment.comparison,
+        model_slug=model_config.slug,
+        model_name_or_path=model_config.name_or_path,
+        stage=stage,
+        finetune_method="base" if stage == "baseline" else finetune_method,
+        metrics=metrics,
+        counts=RetrievalCounts(queries=len(queries), corpus_docs=len(corpus)),
+        runtime=runtime_info,
+        artifact=RetrievalArtifact(adapter_path=adapter_path, model_path=full_model_path),
+    )
     out_dir = _eval_output_dir(config, stage)
-    save_json(result, out_dir / "metrics.json")
+    save_json(result.to_dict(), out_dir / "metrics.json")
     return result
 
 
@@ -125,8 +167,6 @@ def _rank_documents(
     return rankings
 
 
-def _eval_output_dir(config: dict[str, Any], stage: str) -> Path:
-    output_root = repo_path(config["experiment"].get("output_root", "outputs"))
-    return (
-        output_root / "eval" / config["experiment"]["comparison"] / config["model"]["slug"] / stage
-    )
+def _eval_output_dir(config: ExperimentConfig, stage: str) -> Path:
+    output_root = repo_path(config.experiment.output_root)
+    return output_root / "eval" / config.experiment.comparison / config.model.slug / stage

@@ -1,18 +1,102 @@
 from __future__ import annotations
 
-import ast
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypeAlias
 
-try:
-    import yaml
-except ModuleNotFoundError:  # pragma: no cover - exercised in minimal envs
-    yaml = None
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
 
+RawConfig: TypeAlias = dict[str, Any]
+FineTuneMethod: TypeAlias = Literal["lora", "full"]
+AutoBool: TypeAlias = bool | Literal["auto"]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RuntimeConfig(StrictModel):
+    name: str = "runtime"
+    device: str = "auto"
+    precision: str = "auto"
+    prefer_bf16: bool = True
+    flash_attention_2: AutoBool = "auto"
+    enable_tf32: bool = False
+    seed: int = 42
+    env_output: str | None = None
+
+
+class DataConfig(StrictModel):
+    name: str = "data"
+    dataset_name: str
+    query_config: str
+    corpus_config: str
+    train_split: str = "train"
+    eval_split: str = "validation"
+    corpus_split: str = "corpus"
+    output_dir: str
+    seed: int = 42
+    max_train_queries: int | None = None
+    max_eval_queries: int | None = None
+    max_corpus_docs: int | None = None
+    include_all_positive_docs: bool = True
+    document_template: str = "{title}\n{text}"
+
+
+class ModelConfig(StrictModel):
+    slug: str
+    name_or_path: str
+    family: str = ""
+    finetune_method: FineTuneMethod
+    max_seq_length: int = 512
+    query_prefix: str = ""
+    document_prefix: str = ""
+    similarity: str = "cosine"
+    trust_remote_code: bool = False
+
+
+class LoraConfig(StrictModel):
+    r: int = 16
+    alpha: int = 32
+    dropout: float = 0.05
+    target_modules: list[str] = Field(default_factory=list)
+
+
+class TrainConfig(StrictModel):
+    epochs: float = 1.0
+    batch_size: int = 1
+    gradient_accumulation_steps: int = 1
+    learning_rate: float = 2e-5
+    warmup_ratio: float = 0.0
+    loss: str = "multiple_negatives_ranking"
+    logging_steps: int = 10
+
+
+class EvalConfig(StrictModel):
+    batch_size: int = 16
+    query_batch_size: int = 16
+    doc_chunk_size: int = 4096
+    top_k: list[int] = Field(default_factory=lambda: [1, 5, 10])
+
+
+class ExperimentInfo(StrictModel):
+    name: str
+    comparison: str = "default"
+    output_root: str = "outputs"
+
+
+class ExperimentConfig(StrictModel):
+    experiment: ExperimentInfo
+    runtime: RuntimeConfig
+    data: DataConfig
+    model: ModelConfig
+    train: TrainConfig = Field(default_factory=TrainConfig)
+    eval: EvalConfig = Field(default_factory=EvalConfig)
+    lora: LoraConfig | None = None
 
 
 def repo_path(path: str | Path) -> Path:
@@ -22,16 +106,45 @@ def repo_path(path: str | Path) -> Path:
     return REPO_ROOT / path
 
 
-def load_yaml(path: str | Path) -> dict[str, Any]:
-    resolved = repo_path(path)
-    with resolved.open("r", encoding="utf-8") as f:
-        if yaml is not None:
-            data = yaml.safe_load(f) or {}
-        else:
-            data = _load_simple_yaml(f.read())
-    if not isinstance(data, dict):
-        raise ValueError(f"YAML root must be an object: {resolved}")
-    return data
+class ConfigRepository:
+    def load_runtime(self, path: str | Path) -> RuntimeConfig:
+        return RuntimeConfig.model_validate(_section(self.load_yaml(path), "runtime"))
+
+    def load_data(self, path: str | Path) -> DataConfig:
+        return DataConfig.model_validate(_section(self.load_yaml(path), "data"))
+
+    def load_experiment(self, path: str | Path) -> ExperimentConfig:
+        experiment = self.load_yaml(path)
+        merged: RawConfig = {}
+        for ref_key in ("runtime_config", "data_config", "model_config"):
+            ref_path = _optional_str(experiment, ref_key)
+            if ref_path:
+                merged = deep_merge(merged, self.load_yaml(ref_path))
+
+        inline = {
+            key: value
+            for key, value in experiment.items()
+            if key not in {"runtime_config", "data_config", "model_config"}
+        }
+        merged = deep_merge(merged, inline)
+        config = ExperimentConfig.model_validate(merged)
+        if config.model.finetune_method == "lora" and config.lora is None:
+            raise ValueError("LoRA fine-tuning requires a lora config section")
+        return config
+
+    def load_yaml(self, path: str | Path) -> RawConfig:
+        resolved = repo_path(path)
+        with resolved.open("r", encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError(f"YAML root must be an object: {resolved}")
+        return dict(data)
+
+
+def load_yaml(path: str | Path) -> RawConfig:
+    return ConfigRepository().load_yaml(path)
 
 
 def save_json(data: Any, path: str | Path) -> None:
@@ -48,121 +161,51 @@ def load_json(path: str | Path) -> Any:
         return json.load(f)
 
 
-def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+def require_mapping(value: Any, *, context: str) -> RawConfig:
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected mapping: {context}")
+    return value
+
+
+def deep_merge(base: RawConfig, override: RawConfig) -> RawConfig:
     result = copy.deepcopy(base)
     for key, value in override.items():
-        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
-            result[key] = deep_merge(result[key], value)
+        existing = result.get(key)
+        if isinstance(existing, dict) and isinstance(value, dict):
+            result[key] = deep_merge(existing, value)
         else:
             result[key] = copy.deepcopy(value)
     return result
 
 
-def load_experiment_config(path: str | Path) -> dict[str, Any]:
-    experiment = load_yaml(path)
-    merged: dict[str, Any] = {}
-    for ref_key in ("runtime_config", "data_config", "model_config"):
-        ref_path = experiment.get(ref_key)
-        if ref_path:
-            merged = deep_merge(merged, load_yaml(ref_path))
-    inline = {
-        key: value
-        for key, value in experiment.items()
-        if key not in {"runtime_config", "data_config", "model_config"}
-    }
-    merged = deep_merge(merged, inline)
-    validate_experiment_config(merged)
-    return merged
+def load_runtime_config(path: str | Path) -> RuntimeConfig:
+    return ConfigRepository().load_runtime(path)
 
 
-def validate_experiment_config(config: dict[str, Any]) -> None:
-    for section in ("experiment", "runtime", "data", "model"):
-        if section not in config or not isinstance(config[section], dict):
-            raise ValueError(f"Missing required config section: {section}")
-
-    model = config["model"]
-    for key in ("slug", "name_or_path", "finetune_method"):
-        if not model.get(key):
-            raise ValueError(f"Missing required model config value: model.{key}")
-    if model["finetune_method"] not in {"lora", "full"}:
-        raise ValueError("model.finetune_method must be one of: lora, full")
-    if model["finetune_method"] == "lora" and "lora" not in config:
-        raise ValueError("LoRA fine-tuning requires a lora config section")
-
-    data = config["data"]
-    for key in ("output_dir", "dataset_name", "query_config", "corpus_config"):
-        if not data.get(key):
-            raise ValueError(f"Missing required data config value: data.{key}")
+def load_data_config(path: str | Path) -> DataConfig:
+    return ConfigRepository().load_data(path)
 
 
-def latest_run_path(config: dict[str, Any]) -> Path:
-    output_root = repo_path(config["experiment"].get("output_root", "outputs"))
-    return output_root / "runs" / config["experiment"]["name"] / "latest_run.json"
+def load_experiment_config(path: str | Path) -> ExperimentConfig:
+    return ConfigRepository().load_experiment(path)
 
 
-def _load_simple_yaml(text: str) -> dict[str, Any]:
-    """Parse the small YAML subset used by this repo when PyYAML is absent."""
-    lines = text.splitlines()
-    root: dict[str, Any] = {}
-    stack: list[tuple[int, Any]] = [(-1, root)]
-
-    for index, raw_line in enumerate(lines):
-        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
-            continue
-        indent = len(raw_line) - len(raw_line.lstrip(" "))
-        content = raw_line.strip()
-
-        while stack and stack[-1][0] >= indent:
-            stack.pop()
-        parent = stack[-1][1]
-
-        if content.startswith("- "):
-            if not isinstance(parent, list):
-                raise ValueError(f"Unexpected list item on line {index + 1}: {raw_line}")
-            parent.append(_parse_scalar(content[2:].strip()))
-            continue
-
-        if ":" not in content:
-            raise ValueError(f"Expected key/value on line {index + 1}: {raw_line}")
-        key, raw_value = content.split(":", 1)
-        key = key.strip()
-        raw_value = raw_value.strip()
-        if not isinstance(parent, dict):
-            raise ValueError(f"Unexpected mapping on line {index + 1}: {raw_line}")
-
-        if raw_value:
-            parent[key] = _parse_scalar(raw_value)
-            continue
-
-        child: Any = [] if _next_content_is_list(lines, index, indent) else {}
-        parent[key] = child
-        stack.append((indent, child))
-    return root
+def latest_run_path(config: ExperimentConfig) -> Path:
+    output_root = repo_path(config.experiment.output_root)
+    return output_root / "runs" / config.experiment.name / "latest_run.json"
 
 
-def _next_content_is_list(lines: list[str], index: int, indent: int) -> bool:
-    for raw_line in lines[index + 1 :]:
-        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
-            continue
-        next_indent = len(raw_line) - len(raw_line.lstrip(" "))
-        return next_indent > indent and raw_line.strip().startswith("- ")
-    return False
+def _section(raw: RawConfig, key: str) -> RawConfig:
+    value = raw.get(key)
+    if not isinstance(value, dict):
+        raise ValueError(f"Missing required config section: {key}")
+    return dict(value)
 
 
-def _parse_scalar(value: str) -> Any:
-    if value in {"null", "None", "~"}:
+def _optional_str(raw: RawConfig, key: str) -> str | None:
+    value = raw.get(key)
+    if value is None:
         return None
-    if value in {"true", "True"}:
-        return True
-    if value in {"false", "False"}:
-        return False
-    if value.startswith(("'", '"')) and value.endswith(("'", '"')):
-        return ast.literal_eval(value)
-    try:
-        return int(value)
-    except ValueError:
-        pass
-    try:
-        return float(value)
-    except ValueError:
-        return value
+    if not isinstance(value, str):
+        raise ValueError(f"Config value must be a string or null: {key}")
+    return value

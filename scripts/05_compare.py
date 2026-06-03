@@ -14,7 +14,7 @@ def main() -> None:
     args = parser.parse_args()
 
     result = compare_results(args.comparison, output_root=args.output_root)
-    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

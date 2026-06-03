@@ -15,7 +15,7 @@ def main() -> None:
 
     config = load_experiment_config(args.experiment)
     result = evaluate_experiment(config, stage="baseline")
-    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

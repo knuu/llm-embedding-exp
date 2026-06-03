@@ -14,8 +14,8 @@ class SavePretrainedModel(Protocol):
 
 
 @runtime_checkable
-class HasAutoModel(Protocol):
-    auto_model: SavePretrainedModel
+class HasTransformerModel(Protocol):
+    model: SavePretrainedModel
 
 
 def apply_lora(
@@ -30,26 +30,26 @@ def apply_lora(
         bias="none",
         task_type="FEATURE_EXTRACTION",
     )
-    transformer.auto_model = get_peft_model(transformer.auto_model, peft_config)
+    transformer.model = get_peft_model(transformer.model, peft_config)
     return model
 
 
 def load_lora_adapter(model: SentenceTransformer, adapter_path: str) -> SentenceTransformer:
     transformer = _first_transformer_module(model)
-    transformer.auto_model = PeftModel.from_pretrained(transformer.auto_model, adapter_path)
+    transformer.model = PeftModel.from_pretrained(transformer.model, adapter_path)
     return model
 
 
 def save_lora_adapter(model: SentenceTransformer, output_dir: str) -> None:
     transformer = _first_transformer_module(model)
-    transformer.auto_model.save_pretrained(output_dir)
+    transformer.model.save_pretrained(output_dir)
 
 
-def _first_transformer_module(model: SentenceTransformer) -> HasAutoModel:
+def _first_transformer_module(model: SentenceTransformer) -> HasTransformerModel:
     try:
         module: object = model[0]
     except Exception:
         module = model._first_module()
-    if not isinstance(module, HasAutoModel):
-        raise TypeError("The first SentenceTransformer module does not expose auto_model")
+    if not isinstance(module, HasTransformerModel):
+        raise TypeError("The first SentenceTransformer module does not expose model")
     return module
